@@ -61,9 +61,9 @@ def execute_sql(database_path: Path, sql: str, timeout_ms: int = 5000, *, max_ro
         return ExecutionResult(ok=False, rows=[], error=str(exc))
 
 
-def judge_sql(database_path: Path, predicted_sql: str, gold_sql: str) -> JudgeResult:
-    predicted = execute_sql(database_path, predicted_sql)
-    gold = execute_sql(database_path, gold_sql)
+def judge_sql(database_path: Path, predicted_sql: str, gold_sql: str, *, timeout_ms: int = 5000) -> JudgeResult:
+    predicted = execute_sql(database_path, predicted_sql, timeout_ms)
+    gold = execute_sql(database_path, gold_sql, timeout_ms)
 
     if not gold.ok:
         return JudgeResult(False, predicted, gold, f"gold_sql_failed: {gold.error}")

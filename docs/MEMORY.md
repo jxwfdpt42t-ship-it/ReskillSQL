@@ -1,110 +1,45 @@
-# Experience Memory
+# Update-only experience memory
 
-ReskillSQL includes an optional experience-memory layer for the Text-to-SQL evolver. It preserves task episodes and Skill-validation evidence across runs, retrieves relevant experience before SQL generation or Skill optimization, and learns a utility estimate from subsequent outcomes. The base model remains frozen.
+Memory assists Skill updates after an offline batch. It never supplies context to SQL generation, validation execution or final holdout execution.
 
-Memory is disabled by default. The existing historical accuracy tables predate this integration and are not evidence of a memory gain.
+## Stored evidence
 
-## Design
+A `skill_update` record contains the triggering intent/mechanism, original Skill and hash, hypothesis, selected section, modification method, measured validation changes, regression IDs, acceptance decision, source keys and run identity. Facts are stored under `observed_facts`; the LLM's explanation remains under `hypothesis`. Accepted, rejected and passed-but-unselected candidates retain distinct outcomes. Generation/infrastructure failures are preserved as artifacts but do not supply empirical rewards.
 
-Each persisted entry contains:
+The SQLite `experiences` table stores ID, intent, bounded content, intent embedding and JSON metadata. The `feedback` table prevents duplicate credit events. Feedback insertion and all credited Q updates share a transaction. Whole evidence remains in metadata; retrieval content is bounded. Storage is not a separate optimizer.
 
-- the source intent used for embedding and recall;
-- a reusable text representation built from the episode;
-- the complete structured evidence and outcome in metadata;
-- database/schema scope and embedding-space identity;
-- stable source keys used to prevent same-source leakage;
-- separate utility records for the consumer, model, and Skill context.
+Construction reuses the pinned MemRL trajectory, script and proceduralization builders. The default proceduralization builder joins an LLM summary with trajectory evidence. The adapter bounds the summarizer input and content; summarization failure falls back to labeled evidence. The summary must preserve observed outcomes, applicability, counterexamples and uncertainty.
 
-Task episodes distinguish direct success, repaired success, final failure, and success with unavailable trace. Candidate-Skill validation records local improvements, local regressions, and the whole candidate outcome. A rejected candidate is explicitly marked as rejected evidence and is never represented as a proven rule.
+## Recall and learning
 
-Retrieval has two stages. Cosine similarity filters a schema-compatible candidate pool, then the vendored MemRL `ValueAwareSelector` prioritizes learned utility and uses similarity as the tie-break. Only memory IDs actually injected into the prompt are eligible for feedback. The default utility update is:
+1. Retrieve only historical update/validation records from the same database path/schema scope and embedding space.
+2. Embed the current problem plus error mechanism and categories.
+3. Filter by cosine similarity, retain the semantic candidate budget, then use MemRL's Q-first selector with similarity tie-break. Random exploration is disabled.
+4. Globally rerank deduplicated hits across involved databases, and inject up to the count/character budget into the Skill optimizer.
+5. Generate and validate all candidates while memory remains unchanged.
+6. After selection, provide one shared update-level reward to the injected memories: +1 for a selected passing candidate, -1 when evaluated candidates are rejected. A round with no completed candidate validation gives no reward.
+7. Store the evaluated candidates' update experiences.
 
-```text
-Q_new = Q_old + alpha * (reward - Q_old)
-```
+`Q_new = Q_old + alpha * (reward - Q_old)`, with `gamma=0`. Q estimates usefulness under observed feedback; shared reward does not identify which individual memory caused an outcome. An initially failed experience can gain positive utility if its warning helps a later update.
 
-The current adapter uses `alpha=0.1`, `gamma=0`, and deterministic selection (`epsilon=0`). Successful and failed origins do not determine utility: a historical failure can receive positive value when reusing its lesson helps a later task.
+Offline experiments isolate stores per arm/repeat. Utility is scoped by model and offline policy, allowing it to accumulate across Skill changes; evidence retains exact Skill hashes. The older adapter also supports Skill-specific utility contexts for legacy consumers.
 
-## Upstream provenance
-
-The repository vendors a small subset of [MemTensor/MemRL](https://github.com/MemTensor/MemRL) at commit `c1b322ca43de36ddf64c6712f89d0095bfc35ce0`:
-
-- memory builders and build strategies;
-- embedding-provider abstractions;
-- `RLConfig`, `ValueAwareSelector`, and `QValueUpdater`.
-
-The original MIT license, source checksums, and the one import-only modification are recorded under `text2sql_evolver/_vendor/memrl/`. The Text-to-SQL persistence, provenance, filtering, context budgeting, and evaluation-isolation logic lives under `text2sql_evolver/memory/`.
-
-This is not an exact reproduction of the paper's full system. It does not vendor MemOS or the upstream benchmark environments, and it uses the upstream Q-first selector after cosine recall rather than the paper's normalized similarity/Q mixture.
+Optional `memory_revisions` creates an LLM revision proposal after a configurable number of negative feedback events. `revision_proposals` stores the parent, proposed text, feedback basis and `proposed_unvalidated` status. Proposals are excluded from recall and do not automatically overwrite evidence.
 
 ## Configuration
 
-Set the regular generation-model variables as described in `.env.example`, then configure an OpenAI-compatible embedding service:
+| Setting | Default | Meaning |
+|---|---:|---|
+| `memory_similarity_threshold` | 0.5 | Cosine relevance filter |
+| `memory_candidates` | 10 | Semantic candidate budget per query |
+| `memory_top_k` | 3 | Maximum injected memories |
+| `memory_context_chars` | 6000 | Injected content character budget |
+| `memory_alpha` | 0.1 | Q update rate |
+| `memory_build` | proceduralization | Trajectory, script or both |
+| `memory_revisions` | false | Produce separate revision proposals |
 
-```bash
-TEXT2SQL_MEMORY_MODE=learn
-TEXT2SQL_MEMORY_PATH=data/memrl/experiences.sqlite
-TEXT2SQL_MEMORY_EMBEDDING_MODEL=<embedding-model>
-TEXT2SQL_MEMORY_EMBEDDING_BASE_URL=<embedding-endpoint>
-TEXT2SQL_MEMORY_EMBEDDING_API_KEY=<embedding-key>
-TEXT2SQL_MEMORY_BUILD=proceduralization
-TEXT2SQL_MEMORY_INFERENCE=1
-```
+Embedding model/endpoint/key use `TEXT2SQL_MEMORY_EMBEDDING_*`; numeric settings have CLI flags and corresponding environment variables in `.env.example`. Changes of embedding space are filtered rather than silently mixing vectors. Changing schema scope also excludes old records.
 
-`TEXT2SQL_MEMORY_BUILD` accepts `trajectory`, `script`, or `proceduralization`. `trajectory` avoids an additional summarization call. `--memory-optimizer-only` disables inference-time injection while retaining optimizer retrieval.
+The retrieval implementation scans the local SQLite store and computes cosine similarity in Python. It is intended for a small research experience library. It does not implement TTL, semantic merging or staged expansion of full records.
 
-Learn from development data:
-
-```bash
-uv run text2sql-evolve \
-  --dataset data/update.jsonl \
-  --validation-dataset data/validation.jsonl \
-  --dataset-role update \
-  --memory-mode learn \
-  --memory-build proceduralization
-```
-
-Evaluate a frozen store:
-
-```bash
-uv run text2sql-live-skill-compare \
-  --dataset data/final_holdout.jsonl \
-  --before-skill skills/query-writing/versions/query-writing-v0002.md \
-  --after-skill skills/query-writing/SKILL.md \
-  --memory-mode read \
-  --memory-path data/memrl/experiences.sqlite \
-  --memory-embedding-model <embedding-model>
-```
-
-Cached prediction replay cannot measure memory-conditioned generation and is rejected when memory is enabled.
-
-## Evaluation isolation
-
-- Only data labeled `update` or `validation` may write memory or utility feedback.
-- Common `holdout` and `test` path names are rejected during learning.
-- Current evaluation questions and stable source IDs are excluded from retrieval.
-- Source ancestry propagates through derived memories to prevent indirect same-source recall.
-- Retrieval is restricted to the same resolved database path and schema hash.
-- `read` mode never modifies the memory database or Q values.
-- Final holdout results must not be used to tune thresholds, summaries, prompts, or Skill candidates.
-
-The dataset must preserve stable `source_id` values across paraphrases and derived tasks. No runtime mechanism can detect leakage if a derived task is deliberately assigned an unrelated source identity.
-
-## Current limitations
-
-- Multiple memories injected together share task-level feedback, so Q updates are not causal credit assignments.
-- Utility is scoped by consumer, model, and Skill content. Frequent Skill changes can reduce reuse of learned utility.
-- Retrieval is schema-local; cross-database transfer is not implemented.
-- Memories already absorbed into a promoted Skill are not automatically consolidated or down-ranked.
-- Summaries are bounded text rather than a fully enforced structured experience-card schema.
-- The independent DeepAgents entry point in `agent.py` is not connected to this memory adapter.
-- The existing SQL gate's weak-pass policy is unchanged by this integration.
-
-## Verification
-
-```bash
-uv sync --extra dev
-uv run pytest -q
-```
-
-Tests use temporary SQLite stores, deterministic fake embeddings, and mocked model completions. They cover persistence, source exclusion, schema invalidation, repaired trajectories, rejected-candidate evidence, idempotent feedback, read-only evaluation, and rollback after validation failure. These tests verify behavior; they do not establish an accuracy improvement.
+See [vendored provenance](../text2sql_evolver/_vendor/memrl/README.md). This uses the upstream Q-first selector, not the paper's normalized similarity/Q mixture, and does not claim complete MemRL or MemP replication.

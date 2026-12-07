@@ -1,3 +1,5 @@
+> Historical design/reference. The current offline-only protocol is documented in [Architecture](ARCHITECTURE.md), [Memory](MEMORY.md) and [Benchmark Protocol](BENCHMARK_PROTOCOL.md). Inference-memory and serving descriptions below do not describe the supported experiment.
+
 # Case Studies
 
 These examples show what the self-reskilling loop is meant to learn: reusable SQL behavior, not one-off answer patches.

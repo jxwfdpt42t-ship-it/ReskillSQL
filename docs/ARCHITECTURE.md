@@ -1,81 +1,31 @@
 # Architecture
 
-## System Overview
+ReskillSQL is an offline batch experiment. Its active entry point is `text2sql_evolver.offline.cli` (`text2sql-offline` / `text2sql-evolve`).
 
-The system has two coupled loops. The inner agent generates and executes SQL for a task. The outer evolver treats the resulting execution trajectories as evidence, proposes a bounded skill change, and promotes it only when the SQL-aware gate accepts the candidate. An optional experience-memory layer supplies retrieved evidence to either loop and learns utility only after the round is evaluated.
+```text
+Update split + fixed Skill
+  -> Query Loop: inspect schema / execute read-only SQL / final answer
+  -> execute gold separately; record result equivalence and diagnostic clues
+  -> LLM repair routing, independent support check
+  -> update-only Memory recall
+  -> hypothesis (mechanism, scope, intended repairs, regression risks)
+  -> scoped candidate Skill(s)
+  -> paired current/candidate validation
+  -> target repair, regression budget, overall gain, scope gates
+  -> optional Pareto frontier and deterministic selection
+  -> accepted snapshot or retained current snapshot
+  -> update experience extraction and Q feedback
+  -> next update batch
 
-```mermaid
-flowchart LR
-    Q[Question + schema] --> IA[Inner SQL Agent]
-    M[Experience memory] -->|retrieved evidence| IA
-    IA --> SQL[Predicted SQL]
-    SQL --> J[Read-only SQLite judge + timeout]
-    J --> ET[Execution Trajectories]
-
-    subgraph Outer[Outer self-reskilling loop]
-        ET --> EV[SQL-aware Evolver]
-        M -->|retrieved evidence| EV
-        EV --> CP[Candidate Skill Patch]
-        CP --> G[SQL-aware Gate]
-        G -->|accept| VS[Versioned Query-Writing Skill]
-        G -->|reject| RP[Rejected patch evidence]
-    end
-
-    VS --> IA
-    ET --> M
-    G --> M
-    ET --> B[Self-Update Benchmark]
-    B --> G
+All training arms/repeats complete -> frozen initial/final holdout evaluation.
 ```
 
-The benchmark is part of the control loop: `update` supplies failure evidence, `validation` informs promotion, and `holdout` checks transfer after acceptance. Memory can learn only from update/validation sources; holdout evaluation opens a frozen store in read-only mode. The implementation also applies compiled skill checks and tool policies between SQL generation and judging.
+The query loop has no Memory or optimizer reference. It receives only the problem, schema, evidence and Skill. Gold SQL first enters the separate judge after generation. The model chooses schema/SQL tools; the program executes them with read-only access, bounded time and result previews. Only a `final` action submits an answer. Budget exhaustion retains the trace and is a failed task when its reference is valid.
 
-## Reskill Flow
+The optimizer receives the current Skill, compact failed trajectories, correct contrasts and historical update evidence. Its hypothesis selects one Markdown section. The program applies a section replacement and proves text outside that span did not change. Candidate code never mutates the source Skill file.
 
-```mermaid
-flowchart LR
-    F[Failure trajectory] --> A[SQL category attribution]
-    A --> C1[projection]
-    A --> C2[aggregation]
-    A --> C3[value_grounding]
-    A --> C4[schema_linking]
-    A --> C5[ratio / ordering / filtering]
+Every batch has `current_skill.md`, candidate artifacts and `active_after.md`. The next batch uses the selected string, with a hash checked on every task. Each experimental arm/repeat owns its own output directory and SQLite memory database.
 
-    C1 --> R[Fix route]
-    C2 --> R
-    C3 --> R
-    C4 --> R
-    C5 --> R
+Candidate retention and promotion are separate. A non-dominated candidate can still fail the regression or target-repair gate. No candidate is accepted solely for a higher aggregate accuracy. Target IDs are fixed from the current Skill's validation failures before scoring the candidate.
 
-    R -->|query_skill| QS[Update query-writing rule]
-    R -->|value_lookup_tool| VL[Update Value Lookup Policy]
-    R -->|schema_context| SC[Update Schema Context Policy]
-    R -->|inner_repair| RP[Retry / repair current SQL]
-    R -->|uncertain| U[Do not update long-term skill]
-
-    QS --> P[Candidate skill]
-    VL --> P
-    SC --> P
-    P --> V[Live validation]
-    V --> H[Replay diagnostics]
-    H --> D{Positive signal and bounded regression?}
-    D -->|yes| B[Promote best_skill]
-    D -->|no| X[Reject / rollback]
-```
-
-## Runtime Layers
-
-| Layer | Files | Responsibility |
-|---|---|---|
-| Inner runner | `text2sql_evolver/inner_runner.py`, `runners/` | Prompt model, read skill, apply compiled checks and tool policies |
-| Judge | `text2sql_evolver/judge.py` | Read-only execution, result comparison, timeout protection |
-| Analyzer | `text2sql_evolver/sql_analyzer.py`, `analyzers/` | SQL-aware failure category and detector evidence |
-| Tool policies | `text2sql_evolver/tools/` | Value lookup and schema context behaviors controlled by skill policy |
-| Evolver | `text2sql_evolver/core/orchestrator.py` | Failure store, route diagnosis, patch generation, validation, reporting |
-| Skill state | `skills/query-writing/`, `text2sql_evolver/memory/skill_versions.py` | Candidate skill, best skill, and version history |
-| Experience memory | `text2sql_evolver/memory/memrl.py`, `experience_store.py`, `round_learning.py` | SQL episodes, candidate-validation evidence, semantic recall, utility selection and feedback |
-| Benchmark | `text2sql_evolver/benchmarks/` | BIRD adapters, replay evaluation, update/holdout suite summary |
-
-## Evaluation Boundary
-
-The repository provides live comparison, replay diagnostics, benchmark construction, and report-generation tools. Provider-backed result artifacts are local and intentionally not committed. Final claims should be made only after freezing the benchmark split, model configuration, Skill/Memory state, and holdout protocol.
+See [migration audit](OFFLINE_MIGRATION.md) for code ownership and [protocol](BENCHMARK_PROTOCOL.md) for data boundaries. `runtime/`, `agent.py`, `core/orchestrator.py` and older replay commands remain legacy paths outside this experiment.

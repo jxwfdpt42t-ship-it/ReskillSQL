@@ -123,7 +123,7 @@ def test_sql_aware_gate_rejects_target_improvement_without_score_gain():
     assert decision.metrics["gate_level"] == "reject"
 
 
-def test_sql_aware_gate_accepts_strict_selection_score_gain_with_regression():
+def test_sql_aware_gate_enforces_regression_budget_even_when_accuracy_improves():
     decision = SQLAwareGate(max_regressions=0).decide(
         before_rows=[
             {"id": "a", "correct": True, "category": None},
@@ -144,8 +144,8 @@ def test_sql_aware_gate_accepts_strict_selection_score_gain_with_regression():
         ],
     )
 
-    assert decision.accepted
-    assert decision.reason.startswith("skillopt_pass_with_regressions")
+    assert not decision.accepted
+    assert decision.reason.startswith("regression_budget_exceeded")
     assert decision.metrics["candidate_score"] > decision.metrics["current_score"]
 
 

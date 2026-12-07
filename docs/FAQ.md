@@ -1,21 +1,15 @@
 # FAQ
 
-## Does ReskillSQL fine-tune the model?
+**Is this an online service?** The supported project is an offline batch experiment. Older deployment modules are retained as historical code.
 
-No. It updates external skills and tool-use policies. The base LLM is unchanged.
+**Does SQL generation use Memory?** No. Memory is retrieved only while proposing a Skill update after a batch.
 
-## Why not update after every failure?
+**What learns?** Versioned Skill instructions, historical update experiences and utility estimates. Model weights stay fixed.
 
-A single failure can be noise. The evolver prefers recurring, fixable patterns and validates candidate skill updates before accepting them.
+**Is a rejected patch useful?** Its measured improvements, regressions and rejection reason can provide later counterevidence. It is labeled as rejected, not as a verified method.
 
-## Why use validation and holdout splits?
+**Does Pareto retention imply promotion?** No. Every promoted candidate must independently pass target-repair, regression, overall-gain and scope checks.
 
-Validation decides whether a candidate skill should be accepted. Holdout estimates whether the accepted skill transfers to unseen tasks.
+**Is this GEPA/MemRL/MemP replication?** It borrows their mechanisms and directly reuses a pinned MemRL subset. The exact selection and update policy is documented; full reproduction is not claimed.
 
-## Is replay evaluation enough?
-
-No. Replay is useful for cheap diagnostics. Live evaluation is stronger because the LLM reads the skill and regenerates SQL from scratch.
-
-## What makes this SQL-aware?
-
-The evolver uses SQL-specific failure categories, execution feedback, clause-level signals, value lookup policies, schema context policies, and regression protection.
+**Are 66% and 71% verified results?** No matching reports were found in the local audit. Those claims and the 1,000-task / 5x3 protocol remain pending verification.

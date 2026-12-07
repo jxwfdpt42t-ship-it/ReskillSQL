@@ -11,6 +11,7 @@ import hashlib
 import json
 import math
 import re
+import time
 from types import SimpleNamespace
 
 from text2sql_evolver._vendor.memrl.service.builders import get_builder
@@ -71,6 +72,7 @@ class MemRLMemory:
         self.selector = ValueAwareSelector(self.cfg)
         self.excluded_keys: set[str] = set()
         self.context_skill: str | None = None
+        self.embedding_events = []
 
     @property
     def learning(self):
@@ -92,12 +94,20 @@ class MemRLMemory:
                 base_url=self.settings.memory_embedding_base_url or self.settings.base_url or None,
                 model=self.settings.memory_embedding_model,
                 token_log_dir=str(self.settings.reports_dir / "memory_usage"))
-        vectors = self.embedder.embed(texts)
+            self.embedder.client = self.embedder.client.with_options(
+                timeout=self.settings.model_timeout_seconds, max_retries=0)
+        started = time.monotonic()
+        try:
+            vectors = self.embedder.embed(texts)
+        finally:
+            self.embedding_events.append({"texts": len(texts), "seconds": time.monotonic() - started})
         if len(vectors) != len(texts) or any(not v or not all(math.isfinite(x) for x in v) for v in vectors):
             raise ValueError("Embedding provider returned invalid vectors")
         return vectors
 
     def utility_context(self, consumer, skill_text):
+        if self.settings.memory_utility_scope == "experiment":
+            return consumer + ":" + digest(self.settings.model_name + "\noffline-update-v1")
         skill_text = self.context_skill if self.context_skill is not None else skill_text
         return consumer + ":" + digest(self.settings.model_name + "\n" + skill_text)
 
@@ -111,7 +121,7 @@ class MemRLMemory:
         finally:
             self.excluded_keys, self.context_skill = previous
 
-    def retrieve(self, intent, *, scope, consumer, skill_text, exclude_keys=()):
+    def retrieve(self, intent, *, scope, consumer, skill_text, exclude_keys=(), kinds=None):
         context = self.utility_context(consumer, skill_text)
         excluded = self.excluded_keys | set(exclude_keys)
         eligible = []
@@ -119,6 +129,7 @@ class MemRLMemory:
             md = row["metadata"]
             if (md.get("role") not in {"update", "validation"}
                     or md.get("scope") != scope or md.get("embedding_space") != self.embedding_space
+                    or (kinds is not None and md.get("kind") not in kinds)
                     or excluded.intersection(md.get("source_keys", []))):
                 continue
             eligible.append(row)

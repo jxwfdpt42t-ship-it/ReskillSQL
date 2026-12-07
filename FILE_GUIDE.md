@@ -1,5 +1,9 @@
 # File Guide
 
+The supported offline implementation and file responsibilities are listed in [the migration audit](docs/OFFLINE_MIGRATION.md).
+
+# Historical File Guide
+
 ## Root Files
 
 - `agent.py`  

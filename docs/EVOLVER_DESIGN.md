@@ -1,3 +1,5 @@
+> Historical design/reference. The current offline-only protocol is documented in [Architecture](ARCHITECTURE.md), [Memory](MEMORY.md) and [Benchmark Protocol](BENCHMARK_PROTOCOL.md). Inference-memory and serving descriptions below do not describe the supported experiment.
+
 # Evolver Design
 
 The evolver is the outer learning loop around the Text-to-SQL agent. It does not update model weights. It updates the agent's external skill memory after observing execution traces.

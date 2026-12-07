@@ -1,28 +1,11 @@
 # Reproducibility
 
-## API-Free Checks
+Use the locked dependencies (`uv sync --frozen --extra dev`) and the offline CLI. Archive the output manifest, immutable Skill snapshots, candidate diffs and dataset manifests with the experiment.
 
-These commands should run without provider credentials:
+The manifest records the code revision, dirty-worktree flag, model name, generation temperature, task order seed, budgets, gate configuration, Memory configuration, dataset file hashes and Skill hashes. Pin provider model versions when available; the call log also records provider-returned model names. Store actual input/output usage, including missing-usage flags, rather than deriving tokens from Skill length.
 
-```bash
-uv sync --extra dev
-uv run pytest -q
-uv run text2sql-demo
-uv run text2sql-render-report
-```
+Keep database snapshots fixed. Preserve source IDs for derivatives and verify cross-split separation before execution. Update and validation are development data. Never use holdout results to select candidates or choose the final configuration.
 
-## API-Backed Checks
+Each arm/repeat has isolated state and starts from the same initial Skill. All update runs finish before final holdout execution. A new run requires a new output directory; archived partial runs are not silently resumed.
 
-Live Text-to-SQL evaluation requires model credentials in `.env` or the shell. Use `.env.example` as the template.
-
-Experience-memory experiments additionally require a real embedding model and an isolated SQLite store per experimental arm and seed. Never run concurrent writers against the same Skill file or memory store. Use `memory_mode=learn` only for update/validation data and `memory_mode=read` for final holdout evaluation. See [MEMORY.md](MEMORY.md).
-
-## BIRD Artifacts
-
-The official BIRD files are not committed. Place BIRD MiniDev locally under `data/bird/` and use `text2sql-prepare-bird` to generate JSONL files.
-
-## Expected Smoke Test
-
-The public repository includes deterministic tests that exercise the judge, replay benchmark utilities, skill versioning, SQL-aware gate, and tool policies.
-
-Memory tests use deterministic fake embeddings and temporary databases. They verify implementation behavior but do not reproduce a provider-backed accuracy result. The historical scores in the README predate the memory integration and must be re-baselined on the current runtime before a memory comparison.
+Raw datasets, database files, memories and generated reports are local artifacts. Credentials must remain outside committed files. Public claims should identify a report and the exact protocol that produced it.

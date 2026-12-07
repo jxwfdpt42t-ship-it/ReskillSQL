@@ -1,40 +1,47 @@
-# Benchmark Protocol
+# Offline self-update evaluation protocol
 
-ReskillSQL separates two evaluation goals:
+## Split roles
 
-1. Text-to-SQL execution accuracy.
-2. Whether skill updates transfer to future SQL tasks without excessive regressions.
+| Split | Permitted use |
+|---|---|
+| update | Execute batches, diagnose failures, propose Skill hypotheses/candidates |
+| validation | Compare current and candidate Skills, apply gates, produce historical development evidence |
+| holdout | Final evaluation after all updates; no candidate generation, selection, tuning or Memory writes |
 
-## Self-Update Lifecycle
+The builder groups original `source_id` values and normalized duplicate questions before splitting. Experiment startup checks cross-split overlap and duplicate task IDs before model calls. Preserve source IDs on all rewrites. `db_id` qualifies source identity. Schema identity and source checks are recorded; absent provenance cannot establish that arbitrary paraphrases are independent.
 
-The split boundaries reflect the order of a self-update, rather than only a conventional train/test split:
+Provide enough real input tasks for a requested 1,000-task benchmark. A benchmark's total includes all three splits. A five-batch schedule at batch size 32 consumes at most 160 update tasks per repeat. Set `rounds=null` to process the whole update set once. The manifest records actual task IDs and counts; it does not label a smaller run as a full benchmark.
 
-| Split | Purpose | Allowed use |
-|---|---|---|
-| `update` | Expose recurring errors and provide evidence for a candidate skill patch. | Failure attribution and patch generation. |
-| `validation` | Test whether the candidate improves the target behavior without unacceptable regressions. | SQL-aware gate and promotion decision. |
-| `holdout` | Measure whether the accepted behavior transfers to unseen tasks. | Final transfer reporting only. |
+## Controlled arms
 
-The holdout split should not be used to write, tune, or select a skill patch. Keeping it out of the update and gate decisions is what makes it useful as a transfer check.
+1. `baseline`: initial Skill throughout; no optimization or Memory.
+2. `skill_only`: the same initial Skill, scoped updates and validation gates, without Memory.
+3. `skill_memory`: identical optimizer/gates with historical update experience and Q feedback.
 
-When experience memory is enabled, the same boundary applies to memory state. Update and validation examples may create entries and utility feedback. Holdout evaluation must use `memory_mode=read`, exclude the current task and its stable source ancestry from retrieval, and leave both the store and Q values unchanged.
+Each repeat and arm starts with a fresh Skill snapshot and empty memory database. Match model, temperature, database files, task order for each seed, query budgets, validation set and final scoring. Seed controls task ordering; provider randomness may remain. Multiple repeats measure this variation.
 
-## Live vs Replay
+The default initial Skill is `skills/query-writing/baseline.md`, a generic manually specified workflow with no imported experiment rules. Historical `SKILL.md` and version files may have been tuned on previous BIRD slices. If supplying one with `--skill`, verify its training provenance separately; split checks cannot undo prior exposure embedded in instructions.
 
-These modes answer different questions:
+`skill_only` versus `skill_memory` measures Memory's contribution to the resulting Skill, since neither final SQL executor retrieves memories. Optional ablations: `memory_alpha=0` (frozen utility, similarity tie-break), `pareto=false` (same candidate budget and gates), `candidate_count=1`, or `memory_build=trajectory` (no learned summary). Change one factor at a time and use independent output directories. Do not tune these choices against final test results.
 
-- **Live evaluation** asks the model to reread the old or new skill and regenerate SQL from scratch. It is the stronger evidence that the skill text changes model behavior.
-- **Replay evaluation** reuses stored execution trajectories and applies deterministic skill/tool policies to them. It is cheaper and useful for debugging or scanning broader historical slices, but it does not measure a fresh model generation.
+## Acceptance
 
-Replay is therefore a diagnostic signal, while live evaluation is the primary check for behavior changes caused by a skill update. The two modes should be reported separately rather than treated as interchangeable scores.
+For every candidate, freeze the target validation IDs from baseline failures intersecting the hypothesis categories. Require actual wrong-to-correct transitions on those IDs, a configured overall improvement, a regression count within budget, and successful scope checks. The default requires one target repair, positive overall gain and zero regressions. These are configurable starting points.
 
-## Core Metrics
+The Pareto pool uses common validation results in the current batch. Configurable dimensions default to accuracy, target repair fraction and retention. Every promoted candidate must pass the gate. Report all candidate outcomes, including retained frontier candidates that are rejected for promotion.
 
-- Accuracy before and after reskilling.
-- Target category improvement.
-- Regression count.
-- Failure Avoidance Rate.
-- Skill length and patch budget.
-- Estimated model calls and token cost.
+## Final scoring and denominators
 
-Memory experiments should additionally report retrieval coverage, injected-memory count, utility-selection policy, memory size, and the incremental model/embedding cost. Skill-only, memory-only, and combined results must use isolated state directories rather than sharing a mutable Skill file or memory database.
+The judge executes prediction and reference in SQLite read-only mode. Float values are rounded to six decimal places. Results are compared as ordered rows if reference SQL contains ORDER BY; otherwise as multisets, preserving duplicate counts and column order. This is a local BIRD-derived execution metric, not the official BIRD evaluator. ORDER BY detection remains heuristic, including nested clauses.
+
+Reference execution errors/timeouts are `invalid_reference` and excluded from the accuracy denominator. Model failures and exhausted query budgets remain failures when the reference is valid. Report both the total sample count and valid-reference count. Missing databases fail preflight/evaluation rather than creating empty SQLite files.
+
+After all arms/repeats finish updating, evaluate initial and final Skills on holdout. If their hashes are identical, reuse the initial evaluation. No Memory component is passed to the query loop. Record the Memory checksum before and after test evaluation and verify it is unchanged.
+
+## Reports
+
+Persist task trajectories, batch version transitions, hypotheses, scoped diffs, fixed target IDs, per-candidate validation, improvements/regressions, Memory recall/feedback and final results. Report accuracy per split, per-repeat results, mean and standard deviation, and failure counts for overlapping diagnostic categories (category counts need not sum to the number of failures).
+
+Provider-reported cumulative input/output Tokens include query attempts, routing, hypotheses, candidate generation and memory summaries. Embedding calls/Tokens are reported separately. Unknown usage is explicitly counted. Wall time includes tool execution, generation retries, judging and learning; there are no human waits. Do not infer monetary cost from Token counts without a stated price schedule.
+
+The historical 1,000-task / 5x3 / 66% / 71% statements are pending verification; see [audit](OFFLINE_MIGRATION.md).

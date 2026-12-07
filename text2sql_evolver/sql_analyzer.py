@@ -12,6 +12,53 @@ class FailureAnalysis:
     details: dict[str, Any] | None = None
 
 
+CATEGORIES = ("schema_linking", "join_path", "aggregation", "filtering",
+              "ordering_limit", "projection", "ratio_numeric", "value_grounding",
+              "result_shape", "syntax_or_runtime", "semantic_mismatch")
+
+
+def analyze_failures(question, predicted_sql, gold_sql, judge_reason,
+                     predicted_rows=None, gold_rows=None, evidence_hint=None):
+    """Multi-label diagnostic clues, used only after an execution mismatch.
+
+    Equivalent queries must be judged by execution before this function is called.
+    Regex differences are evidence for diagnosis, not semantic proofs or a Spider AST.
+    """
+    if judge_reason.startswith(("gold_sql_failed", "execution_match")):
+        return []
+    primary = analyze_failure(question, predicted_sql, gold_sql, judge_reason,
+                              predicted_rows, gold_rows, evidence_hint)
+    signals = primary.details or {}
+    found = {primary.category: primary.evidence}
+    checks = [
+        ("schema_linking", _tables(predicted_sql) != _tables(gold_sql), "table sets differ"),
+        ("join_path", _clause(predicted_sql, "join") != _clause(gold_sql, "join"), "JOIN text/conditions differ"),
+        ("aggregation", _aggregate_set(predicted_sql) != _aggregate_set(gold_sql)
+         or _clause(predicted_sql, "group by") != _clause(gold_sql, "group by")
+         or _clause(predicted_sql, "having") != _clause(gold_sql, "having"), "aggregate/group/having differs"),
+        ("filtering", _clause(predicted_sql, "where") != _clause(gold_sql, "where"), "WHERE predicates differ"),
+        ("ordering_limit", _order_by_clause(predicted_sql) != _order_by_clause(gold_sql)
+         or _clause(predicted_sql, "limit") != _clause(gold_sql, "limit"), "ordering/limit differs"),
+        ("projection", _selected_columns(predicted_sql) != _selected_columns(gold_sql), "SELECT expressions differ"),
+        ("ratio_numeric", signals.get("ratio_numeric_warning"), signals.get("ratio_numeric_warning")),
+        ("value_grounding", signals.get("value_grounding_warning"), signals.get("value_grounding_warning")),
+        ("result_shape", _shape(predicted_rows or []) != _shape(gold_rows or []), "result rows/columns/types differ"),
+        ("syntax_or_runtime", judge_reason.startswith("predicted_sql_failed"), judge_reason),
+    ]
+    for category, condition, evidence in checks:
+        if condition:
+            found[category] = evidence
+    if len(found) > 1:
+        found.pop("semantic_mismatch", None)
+    return [{"category": k, "evidence": v, "basis": "diagnostic_clue"} for k, v in found.items()]
+
+
+def _clause(sql, clause):
+    pattern = r"\b" + clause.replace(" ", r"\s+") + r"\b(.*?)(?=\b(?:WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|UNION|EXCEPT|INTERSECT)\b|;|$)"
+    match = re.search(pattern, sql, re.I | re.S)
+    return re.sub(r"\s+", " ", match.group(1)).strip().lower() if match else ""
+
+
 def analyze_failure(
     question: str,
     predicted_sql: str,

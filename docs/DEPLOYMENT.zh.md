@@ -1,3 +1,5 @@
+> Historical design/reference. The current offline-only protocol is documented in [Architecture](ARCHITECTURE.md), [Memory](MEMORY.md) and [Benchmark Protocol](BENCHMARK_PROTOCOL.md). Inference-memory and serving descriptions below do not describe the supported experiment.
+
 # 在线查询与后台学习：部署说明
 
 当前新增的是可部署的**单机、单租户运行时**，不是已经上线的公网服务。完整启动命令、API、回滚和 Linux 配置见 [英文运行手册](DEPLOYMENT.md)。

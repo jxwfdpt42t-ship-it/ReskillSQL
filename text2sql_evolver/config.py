@@ -25,20 +25,27 @@ class Settings:
     memory_embedding_model: str = ""
     memory_embedding_base_url: str = ""
     memory_build: str = "proceduralization"
-    memory_inference: bool = True
+    memory_inference: bool = False  # compatibility field; SQL runners never retrieve memory
     memory_alpha: float = 0.1
     memory_similarity_threshold: float = 0.5
     memory_candidates: int = 10
     memory_top_k: int = 3
     memory_context_chars: int = 6000
+    memory_utility_scope: str = "skill"
+    model_timeout_seconds: float = 60.0
+    model_retries: int = 0
 
     def __post_init__(self):
         if self.memory_mode not in {"off", "read", "learn"}:
             raise ValueError("memory_mode must be off, read or learn")
         if self.memory_build not in {"trajectory", "script", "proceduralization"}:
             raise ValueError("Invalid memory_build strategy")
-        if not 0 < self.memory_alpha <= 1 or not -1 <= self.memory_similarity_threshold <= 1:
+        if not 0 <= self.memory_alpha <= 1 or not -1 <= self.memory_similarity_threshold <= 1:
             raise ValueError("Invalid memory alpha/similarity threshold")
+        if self.memory_utility_scope not in {"skill", "experiment"}:
+            raise ValueError("Invalid memory utility scope")
+        if not 0 < self.model_timeout_seconds < float("inf") or self.model_retries < 0:
+            raise ValueError("Invalid model request budget")
         if not 1 <= self.memory_top_k <= self.memory_candidates or self.memory_context_chars < 256:
             raise ValueError("Invalid memory retrieval budget")
 
@@ -79,5 +86,12 @@ def load_settings() -> Settings:
         memory_embedding_model=os.getenv("TEXT2SQL_MEMORY_EMBEDDING_MODEL", ""),
         memory_embedding_base_url=os.getenv("TEXT2SQL_MEMORY_EMBEDDING_BASE_URL", ""),
         memory_build=os.getenv("TEXT2SQL_MEMORY_BUILD", "proceduralization"),
-        memory_inference=os.getenv("TEXT2SQL_MEMORY_INFERENCE", "1") == "1",
+        memory_inference=False,
+        memory_alpha=float(os.getenv("TEXT2SQL_MEMORY_ALPHA", "0.1")),
+        memory_similarity_threshold=float(os.getenv("TEXT2SQL_MEMORY_SIMILARITY_THRESHOLD", "0.5")),
+        memory_candidates=int(os.getenv("TEXT2SQL_MEMORY_CANDIDATES", "10")),
+        memory_top_k=int(os.getenv("TEXT2SQL_MEMORY_TOP_K", "3")),
+        memory_context_chars=int(os.getenv("TEXT2SQL_MEMORY_CONTEXT_CHARS", "6000")),
+        model_timeout_seconds=float(os.getenv("TEXT2SQL_MODEL_TIMEOUT", "60")),
+        model_retries=int(os.getenv("TEXT2SQL_MODEL_RETRIES", "0")),
     )

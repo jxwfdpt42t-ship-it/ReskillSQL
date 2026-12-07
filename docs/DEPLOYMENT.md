@@ -1,3 +1,5 @@
+> Historical design/reference. The current offline-only protocol is documented in [Architecture](ARCHITECTURE.md), [Memory](MEMORY.md) and [Benchmark Protocol](BENCHMARK_PROTOCOL.md). Inference-memory and serving descriptions below do not describe the supported experiment.
+
 # Serving and background evolution
 
 This runtime supports **one trusted tenant on one Linux host with a local disk**. It adds an authenticated asynchronous query API, persistent job queues, supervised workers, and atomic publication of a Skill/Memory pair. It does not claim a deployed public service, multi-host HA, tenant isolation, or measured production throughput. macOS is supported for development; systemd units target Linux.

@@ -108,18 +108,19 @@ def test_attempts_include_actual_error_and_learned_rule_reaches_prompt(settings,
     assert all(a["correct"] is None for a in attempts)  # execution != correctness
 
 
-def test_retrieved_failed_memory_is_injected_without_current_answer(settings, monkeypatch):
+def test_sql_generation_never_retrieves_memory_or_sees_current_answer(settings, monkeypatch):
     memory = MemRLMemory(settings, embedder=Embedder())
     mid = remember(memory)
     def completion(settings, system, user, max_tokens):
-        assert mid in user
-        assert "failed" in user
+        assert mid not in user
+        assert "Historical experiences" not in user
         assert "CURRENT_GOLD_SENTINEL" not in user
         return "SELECT name FROM people"
     monkeypatch.setattr("text2sql_evolver.inner_runner.complete_text", completion)
+    monkeypatch.setattr(memory, "retrieve", lambda *a, **kw: pytest.fail("SQL generation must not retrieve Memory"))
     runner = LLMRunner(settings, memory=memory)
     runner.generate(Example("new", "list names", "CURRENT_GOLD_SENTINEL", ()), settings.database_path)
-    assert runner.execution_details()["retrieved_memories"][0]["memory_id"] == mid
+    assert runner.execution_details()["retrieved_memories"] == []
 
 
 def build_orchestrator(settings, memory, monkeypatch, *, crash=False, repair=False):
@@ -241,7 +242,7 @@ def test_feedback_transaction_rolls_back_partial_updates(settings):
         assert db.execute("SELECT count(*) FROM feedback").fetchone()[0] == 0
 
 
-def test_live_comparison_reads_frozen_bank_without_learning(settings, monkeypatch):
+def test_live_comparison_neither_retrieves_nor_updates_memory(settings, monkeypatch):
     from text2sql_evolver.benchmarks.live_skill_compare import compare_live_skills
     memory = MemRLMemory(settings, embedder=Embedder())
     remember(memory)
@@ -251,7 +252,7 @@ def test_live_comparison_reads_frozen_bank_without_learning(settings, monkeypatc
     calls = []
     def completion(settings, system, user, max_tokens):
         calls.append(user)
-        assert "Historical experiences" in user
+        assert "Historical experiences" not in user
         return "SELECT name FROM people"
     monkeypatch.setattr("text2sql_evolver.inner_runner.complete_text", completion)
     dataset = settings.project_root / "holdout.jsonl"

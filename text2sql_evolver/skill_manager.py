@@ -635,17 +635,8 @@ def render_skill_with_patch(original: str, patch_text: str) -> str:
 
 
 def _strip_learned_sections(text: str) -> str:
-    learned_markers = [
-        "\n## Mandatory Pre-SQL Plan\n",
-        "\n## Learned Workflow Steps\n",
-        "\n## Learned Rules From Validation Failures\n",
-    ]
-    cut = len(text)
-    for marker in learned_markers:
-        index = text.find(marker)
-        if index != -1:
-            cut = min(cut, index)
-    return text[:cut].rstrip()
+    pattern = r"^## (?:Mandatory Pre-SQL Plan|Learned Workflow Steps|Learned Rules From Validation Failures)\s*\n.*?(?=^## |\Z)"
+    return re.sub(pattern, "", text, flags=re.M | re.S).rstrip()
 
 
 def _insert_learned_workflow(skill_text: str, workflow: str) -> str:

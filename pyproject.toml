@@ -1,7 +1,7 @@
 [project]
 name = "self-evolving-text2sql"
 version = "0.1.0"
-description = "A self-reskilling Text-to-SQL agent with SQL-aware skill evolution and BIRD-based evaluation"
+description = "Offline batched Text-to-SQL Skill evolution with update-only experience memory and BIRD-derived evaluation"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -29,9 +29,9 @@ dev = [
 ]
 
 [project.scripts]
-text2sql-runtime = "text2sql_evolver.runtime.cli:main"
-text2sql-agent = "agent:main"
-text2sql-evolve = "text2sql_evolver.run_round:main"
+text2sql-evolve = "text2sql_evolver.offline.cli:main"
+text2sql-offline = "text2sql_evolver.offline.cli:main"
+text2sql-build-benchmark = "text2sql_evolver.offline.data:main"
 text2sql-prepare-bird = "text2sql_evolver.bird_adapter:main"
 text2sql-make-splits = "text2sql_evolver.benchmarks.make_self_update_splits:main"
 text2sql-make-sql-skill-benchmark = "text2sql_evolver.benchmarks.make_sql_skill_benchmark:main"

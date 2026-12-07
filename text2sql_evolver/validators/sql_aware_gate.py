@@ -42,6 +42,11 @@ class SQLAwareGate:
         protected_after_rows: list[dict[str, Any]] | None = None,
     ) -> SQLAwareGateDecision:
         before_rows, after_rows = _align_rows(before_rows, after_rows)
+        valid_pairs = [(a, b) for a, b in zip(before_rows, after_rows)
+                       if not str(a.get("reason", "")).startswith("gold_sql_failed")
+                       and not str(b.get("reason", "")).startswith("gold_sql_failed")]
+        before_rows = [a for a, _ in valid_pairs]
+        after_rows = [b for _, b in valid_pairs]
         before_accuracy = _accuracy(before_rows)
         after_accuracy = _accuracy(after_rows)
         delta = after_accuracy - before_accuracy
@@ -58,7 +63,9 @@ class SQLAwareGate:
         target_categories = sorted({row["category"] for row in patch_metadata if row.get("category")})
         before_counts = _target_counts(before_rows, target_categories)
         after_counts = _target_counts(after_rows, target_categories)
-        target_improved = any(after_counts.get(cat, 0) < before_counts.get(cat, 0) for cat in target_categories)
+        target_ids = {str(row["id"]) for row in before_rows
+                      if not row.get("correct") and row.get("category") in target_categories}
+        target_improved = any(str(task_id) in target_ids for task_id in improvements)
         quality = _patch_quality(patch_metadata, max_words=self.max_patch_words)
         protected_regressions = _regressions(protected_before_rows or [], protected_after_rows or [])
         scorecard = _scorecard(
@@ -84,6 +91,8 @@ class SQLAwareGate:
             "target_category_before": before_counts,
             "target_category_after": after_counts,
             "target_category_improved": target_improved,
+            "target_task_ids": sorted(target_ids),
+            "denominator": len(before_rows),
             "patch_quality": quality,
             "protected_regressions": protected_regressions,
             "protected_regression_total": len(protected_regressions),
@@ -117,7 +126,8 @@ class SQLAwareGate:
             return SQLAwareGateDecision(False, "production_gate_rejects_regressions", metrics)
         metrics["gate_level"] = "weak_pass"
         if len(regressions) > self.max_regressions:
-            return SQLAwareGateDecision(True, f"skillopt_pass_with_regressions={len(regressions)}_delta={delta:.4f}", metrics)
+            metrics["gate_level"] = "reject"
+            return SQLAwareGateDecision(False, f"regression_budget_exceeded={len(regressions)}", metrics)
         return SQLAwareGateDecision(True, f"skillopt_pass_score={scorecard['total']}_delta={delta:.4f}", metrics)
 
 

@@ -1,3 +1,5 @@
+> Historical design/reference. The current offline-only protocol is documented in [Architecture](ARCHITECTURE.md), [Memory](MEMORY.md) and [Benchmark Protocol](BENCHMARK_PROTOCOL.md). Inference-memory and serving descriptions below do not describe the supported experiment.
+
 # System Walkthrough
 
 This file explains the current system from code to runtime flow.

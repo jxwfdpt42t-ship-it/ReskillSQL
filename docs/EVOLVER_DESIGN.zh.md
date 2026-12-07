@@ -1,3 +1,5 @@
+> Historical design/reference. The current offline-only protocol is documented in [Architecture](ARCHITECTURE.md), [Memory](MEMORY.md) and [Benchmark Protocol](BENCHMARK_PROTOCOL.md). Inference-memory and serving descriptions below do not describe the supported experiment.
+
 # Evolver 设计
 
 evolver 是围绕 Text-to-SQL agent 的外层学习闭环。它不更新模型权重，而是在观察执行轨迹之后，更新 agent 外部的 skill memory。

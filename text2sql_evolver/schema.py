@@ -6,7 +6,7 @@ from pathlib import Path
 
 def introspect_schema(database_path: Path) -> str:
     """Return compact SQLite schema text for prompting and reports."""
-    with sqlite3.connect(database_path) as conn:
+    with sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True) as conn:
         rows = conn.execute(
             """
             SELECT name, sql
@@ -19,7 +19,7 @@ def introspect_schema(database_path: Path) -> str:
 
 
 def list_tables(database_path: Path) -> list[str]:
-    with sqlite3.connect(database_path) as conn:
+    with sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True) as conn:
         rows = conn.execute(
             """
             SELECT name

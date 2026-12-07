@@ -1,3 +1,5 @@
+> Historical design/reference. The current offline-only protocol is documented in [Architecture](ARCHITECTURE.md), [Memory](MEMORY.md) and [Benchmark Protocol](BENCHMARK_PROTOCOL.md). Inference-memory and serving descriptions below do not describe the supported experiment.
+
 MemRL 经验记忆接入说明
 
 本实现将 MemRL 核心代码接入 Text-to-SQL 演化流程；尚未开展模型效果实验。

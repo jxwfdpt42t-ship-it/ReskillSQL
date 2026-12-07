@@ -59,13 +59,15 @@ def from_official_bird(input_path: Path, bird_root: Path, split: str, limit: int
             raise ValueError(f"Missing SQL/gold query in row {index}")
 
         db_path = _resolve_bird_sqlite_path(input_path, bird_root, db_id)
+        source_id = str(next((row[key] for key in ("question_id", "id") if row.get(key) is not None), f"bird_{split}_{index}"))
         examples.append(
             {
-                "id": row.get("question_id") or row.get("id") or f"bird_{split}_{index}",
+                "id": source_id,
+                "source_id": source_id,
                 "question": row["question"],
                 "gold_sql": gold_sql,
                 "db_id": db_id,
-                "db_path": str(db_path),
+                "db_path": str(db_path.resolve()),
                 "evidence": row.get("evidence"),
                 "difficulty": row.get("difficulty"),
                 "tags": ["bird", row.get("difficulty") or "unknown"],
